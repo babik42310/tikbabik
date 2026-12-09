@@ -9,6 +9,7 @@ const multer = require("multer");
 const crypto = require("crypto");
 const bcrypt = require("bcrypt");
 const path = require("path");
+const { selectGiftSoundAlert, isGeneralSoundAlert } = require("./gift-sound-rules");
 const DATA_DIR =
     process.env.APPDATA
         ? path.join(process.env.APPDATA, "CreatorPilot")
@@ -3057,7 +3058,7 @@ app.post("/api/mobile/alerts/add", upload.single("sound"), (req, res) => {
     const volume = Number(req.body.volume || 100);
     const filename = req.file ? req.file.filename : "";
 
-    const existingAlert = clientSettings.soundAlerts.find(alert => alert.trigger === trigger);
+    const existingAlert = clientSettings.soundAlerts.find(alert => isGeneralSoundAlert(alert, trigger));
 
     if (existingAlert) {
         existingAlert.enabled = true;
@@ -3077,7 +3078,7 @@ app.post("/api/mobile/alerts/delete", (req, res) => {
     const trigger = req.body.trigger;
 
     clientSettings.soundAlerts = (clientSettings.soundAlerts || [])
-        .filter(alert => alert.trigger !== trigger);
+        .filter(alert => !isGeneralSoundAlert(alert, trigger));
 
     saveClientSettings(clientId, clientSettings);
     res.json({ success: true, soundAlerts: clientSettings.soundAlerts });
@@ -3090,7 +3091,7 @@ app.get("/api/mobile/alerts", (req, res) => {
     const uniqueAlerts = {};
 
     (clientSettings.soundAlerts || []).forEach(alert => {
-        uniqueAlerts[alert.trigger] = alert;
+        if (isGeneralSoundAlert(alert, alert.trigger)) uniqueAlerts[alert.trigger] = alert;
     });
 
     defaultTriggers.forEach(trigger => {
@@ -3099,10 +3100,7 @@ app.get("/api/mobile/alerts", (req, res) => {
         }
     });
 
-    clientSettings.soundAlerts = defaultTriggers.map(trigger => uniqueAlerts[trigger]);
-    saveClientSettings(clientId, clientSettings);
-
-    res.json({ success: true, alerts: clientSettings.soundAlerts });
+    res.json({ success: true, alerts: defaultTriggers.map(trigger => uniqueAlerts[trigger]) });
 });
 
 app.post("/api/mobile/tts/toggle", (req, res) => {
@@ -4290,24 +4288,17 @@ function bindTikTokEvents(tiktokConnection, clientId) {
                 ""
         });
 
-        const matchingSoundAlert =
-    (getClientSettings(clientId).soundAlerts || [])
-        .find(alert =>
-            alert.enabled &&
-            alert.trigger === "gift" &&
-            (
-                !alert.gift ||
-                alert.gift.trim().toLowerCase() ===
-                giftName.trim().toLowerCase()
-            )
-        );
+        const giftSoundSettings = getClientSettings(clientId);
+        const matchingSoundAlert = giftSoundSettings.soundsEnabled !== false
+            ? selectGiftSoundAlert(giftSoundSettings.soundAlerts, giftName, data.diamondCount)
+            : null;
 
         console.log("ALERTE SON CADEAU :", matchingSoundAlert);
 
 if (matchingSoundAlert && matchingSoundAlert.sound) {
     emitToCreatorPilotClient(clientId, "play-sound-alert", {
         sound: matchingSoundAlert.sound,
-        volume: matchingSoundAlert.volume || 100
+        volume: matchingSoundAlert.volume ?? 100
     });
 }
 

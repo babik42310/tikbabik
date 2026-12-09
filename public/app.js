@@ -2916,6 +2916,18 @@ function addSoundAlertRow(data = {}) {
 
 </select>
 
+<div class="soundGiftModeFields" hidden>
+    <select class="soundGiftModeSelect" aria-label="Mode de déclenchement cadeau">
+        <option value="all">Tous les cadeaux</option>
+        <option value="specific">Un cadeau précis</option>
+        <option value="coins">Par nombre de pièces</option>
+    </select>
+    <div class="soundGiftCoinFields" hidden>
+        <label>Minimum <input type="number" class="soundGiftMinCoins" min="1" step="1" value="1" style="width:7em"></label>
+        <label>Maximum <input type="number" class="soundGiftMaxCoins" min="1" step="1" placeholder="Sans limite" style="width:7em"></label>
+        <small>Pour exactement 2 pièces, indique 2 dans les deux champs.</small>
+    </div>
+</div>
 <div class="soundGiftSelector"
      style="display:none;">
 
@@ -2986,6 +2998,18 @@ const giftOptions =
 
 const giftSelected =
     row.querySelector(".giftSelected");
+
+const modeFields = row.querySelector(".soundGiftModeFields");
+const giftMode = row.querySelector(".soundGiftModeSelect");
+const coinFields = row.querySelector(".soundGiftCoinFields");
+giftMode.value = ["all", "specific", "coins"].includes(data.giftMode)
+    ? data.giftMode : (data.gift ? "specific" : "all");
+row.querySelector(".soundGiftMinCoins").value = data.giftMinCoins ?? 1;
+row.querySelector(".soundGiftMaxCoins").value = data.giftMaxCoins ?? "";
+if (data.gift) {
+    giftSelected.dataset.gift = data.gift;
+    giftSelected.textContent = data.gift;
+}
 
     const playButton =
     row.querySelector(".soundPlayButton");
@@ -3216,16 +3240,15 @@ giftSelected.onclick = () => {
 
     });
 
-triggerSelect.onchange = () => {
-
-    giftSelector.style.display =
-        triggerSelect.value === "gift"
-            ? "block"
-            : "none";
-
+const showGiftRuleFields = () => {
+    const isGift = triggerSelect.value === "gift";
+    modeFields.hidden = !isGift;
+    giftSelector.style.display = isGift && giftMode.value === "specific" ? "block" : "none";
+    coinFields.hidden = !isGift || giftMode.value !== "coins";
 };
-
-triggerSelect.onchange();
+triggerSelect.onchange = showGiftRuleFields;
+giftMode.onchange = showGiftRuleFields;
+showGiftRuleFields();
 
     row.querySelector(".soundDeleteButton").onclick = () => {
         row.remove();
@@ -6292,7 +6315,7 @@ socket.on("play-sound-alert", data => {
         new Audio("/sounds/" + data.sound);
 
     audio.volume =
-        Number(data.volume || 100) / 100;
+        Math.min(100, Math.max(0, Number(data.volume ?? 100))) / 100;
 
     audio.play().catch(error => {
         console.log("Erreur lecture alerte sonore :", error);
@@ -6895,17 +6918,37 @@ const value =
     enabled
 });
     });
-    document.querySelectorAll("#soundAlertsBody tr").forEach(row => {
+    for (const row of document.querySelectorAll("#soundAlertsBody tr")) {
+
+    const trigger = row.querySelector(".soundTriggerSelect").value;
+    const giftMode = row.querySelector(".soundGiftModeSelect").value;
+    const gift = row.querySelector(".giftSelected").dataset.gift || "";
+    const minInput = row.querySelector(".soundGiftMinCoins");
+    const maxInput = row.querySelector(".soundGiftMaxCoins");
+    const min = minInput.valueAsNumber;
+    const max = maxInput.value === "" && !maxInput.validity.badInput ? null : maxInput.valueAsNumber;
+    const enabled = row.querySelector(".soundEnabled").checked;
+
+    if (enabled && trigger === "gift" && giftMode === "specific" && !gift) {
+        showToast("Choisis un cadeau TikTok pour cette alerte.");
+        return;
+    }
+    if (enabled && trigger === "gift" && giftMode === "coins" &&
+        (!Number.isSafeInteger(min) || min < 1 ||
+         (max !== null && (!Number.isSafeInteger(max) || max < min)))) {
+        showToast("Indique une tranche de pièces valide : minimum positif et maximum supérieur ou égal.");
+        minInput.focus();
+        return;
+    }
 
     soundAlerts.push({
-        enabled:
-            row.querySelector(".soundEnabled")?.checked || false,
-
-        trigger:
-            row.querySelector(".soundTriggerSelect")?.value || "Any Gift",
-
-        gift:
-    row.querySelector(".giftSelected")?.dataset.gift || "",    
+        enabled, trigger,
+        ...(trigger === "gift" ? {
+            giftMode,
+            gift: giftMode === "specific" ? gift : "",
+            giftMinCoins: giftMode === "coins" && Number.isSafeInteger(min) ? min : null,
+            giftMaxCoins: giftMode === "coins" && Number.isSafeInteger(max) ? max : null
+        } : {}),
 
         sound:
             row.querySelector(".soundFileName")?.dataset.filename ||
@@ -6919,11 +6962,12 @@ const value =
             Number(row.querySelector(".soundVolumeSlider")?.value || 100)
     });
 
-});
+}
 
     appSettings.actions = actions;
     appSettings.actionEvents = events;
     appSettings.soundAlerts = soundAlerts;
+    appSettings.soundsEnabled = document.getElementById("soundsEnabled")?.checked ?? true;
 
     appSettings.webcamSimple = {
     color:
@@ -7744,6 +7788,8 @@ if (appSettings.webcamSimple) {
 );
         });
     }
+    const soundsEnabledControl = document.getElementById("soundsEnabled");
+    if (soundsEnabledControl) soundsEnabledControl.checked = appSettings.soundsEnabled !== false;
     if (appSettings.soundAlerts) {
     appSettings.soundAlerts.forEach(alert => {
         addSoundAlertRow(alert);
